@@ -133,3 +133,11 @@ def test_agency_aliases_resolve_to_vocab_entry():
 
     for src, dst in ISSUER_ALIASES.items():
         assert dst in FACETS["issuer"], f"别名 {src}->{dst} 的目标不在词表内"
+
+
+def test_state_council_general_office_is_not_collapsed():
+    """国务院办公厅是独立发布机构（词表值），不得塌成国务院，否则该项永不可筛选。"""
+    from fd_text_core.verticals.gov.facets import _facet_issuer
+    assert _facet_issuer("国务院办公厅") == "国务院办公厅"
+    # 其它办公厅仍按基机关归并（不误伤）
+    assert _facet_issuer("财政部办公厅") == "财政部"

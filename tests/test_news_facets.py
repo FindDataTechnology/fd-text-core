@@ -42,3 +42,11 @@ def test_fallback_table_matches_old_loader_table():
         "govcn": "policy",
     }
     assert _SOURCE_TYPE_FALLBACK == expected
+
+
+def test_project_output_is_within_declared_vocab():
+    """投影产出的 source_type 必须在词表内，否则按它过滤会被 FacetError 拒（govcn→policy）。"""
+    from fd_text_core.verticals.news import FACETS
+    out = project_facets({"source": "govcn", "content": "x"})
+    assert out["source_type"] == "policy"
+    assert out["source_type"] in FACETS["source_type"]

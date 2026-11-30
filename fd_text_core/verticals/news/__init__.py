@@ -11,7 +11,7 @@ from ..registry import Vertical, bootstrap_defaults, replace
 from .facets import project_facets
 
 FACETS = {
-    "source_type": frozenset({"announcement", "ministry", "interaction", "news"}),
+    "source_type": frozenset({"announcement", "ministry", "interaction", "news", "policy"}),
     "lang": frozenset({"zh", "en"}),
     # 正文是否可取：分析面据此决定能否做逐字证据引用
     "has_body": frozenset({"true", "false"}),
