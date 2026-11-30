@@ -115,7 +115,9 @@ def _placement(d: Doc) -> tuple[str | None, str | None]:
 
             block_key, _ = put_block(
                 d.domain,
-                f"{hashlib.sha256(d.source_id.encode()).hexdigest()[:16]}.blk",
+                # 按正文内容寻址：只按 source_id 会让同一文档的不同版本共用对象键，
+                # put_block 是无条件覆盖——旧版「保留可查」的正文会被新版静默顶掉。
+                f"{hashlib.sha256(d.content.encode()).hexdigest()[:16]}.blk",
                 d.content,
             )
         else:

@@ -698,3 +698,19 @@ def test_column_mode_rejects_unsafe_names():
             _filters_sql("papers", {"odd": ["x"]}, None)
     finally:
         q.get_vertical = orig
+
+
+def test_cold_store_key_does_not_alias_versions(monkeypatch):
+    """冷存对象键须按正文内容寻址：同 source_id 不同版本不得共键（否则旧版正文被覆盖）。"""
+    import fd_text_core.coldstore as cold
+    monkeypatch.setattr(cold, "put_block",
+                        lambda domain, suffix, text: (f"{domain}/blocks/{suffix}", len(text)))
+    from fd_text_core.ingest import Doc, _placement, COLD_STORE_MIN_CHARS
+
+    def mk(body):
+        return Doc(domain="papers", source="s", source_id="same", title="t",
+                   content=body * (COLD_STORE_MIN_CHARS + 1))
+
+    k1 = _placement(mk("A"))[0]
+    k2 = _placement(mk("B"))[0]
+    assert k1 and k2 and k1 != k2
