@@ -63,6 +63,10 @@ def main() -> int:
                 "published": row["published"],
                 "metadata": md,
                 "source": row["source"],
+                # 投影读顶层 source_type/lang（news），增量入库也按顶层传；
+                # 只给 metadata 会退回 fallback/默认，回填误写成 announcement/zh（D5 不变量）
+                "source_type": md.get("source_type"),
+                "lang": md.get("lang"),
                 "cold_block_key": row["cold_block_key"],
                 "domain": domain,
             }

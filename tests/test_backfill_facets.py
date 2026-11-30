@@ -80,3 +80,22 @@ def test_domain_without_projector_errors(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["backfill_facets", "--domain", "papers"])
     assert mod.main() == 2
     assert "没有 facet_projector" in capsys.readouterr().out
+
+
+def test_news_backfill_preserves_nondefault_source_type_and_lang(monkeypatch):
+    """news 投影读顶层 source_type/lang；回填只给 metadata 会退回 fallback/zh
+    并误写（policy→announcement、en→zh），破坏 D5「两条路径产物逐键相等」。"""
+    row = {
+        "id": 3,
+        "title": "Policy Doc",
+        "content": None,
+        "cold_block_key": "blk",
+        "metadata": {"source_type": "policy", "lang": "en", "has_body": "true"},
+        "source": "cninfo",            # fallback → announcement（若误读就会变）
+        "source_id": "u3",
+        "published": "2020-01-01",
+    }
+    mod, calls = _load_script(monkeypatch, [row])
+    monkeypatch.setattr(sys, "argv", ["backfill_facets", "--domain", "news"])
+    assert mod.main() == 0
+    assert len(calls["execute"]) == 0, "已与投影一致，不得改写 source_type/lang"
