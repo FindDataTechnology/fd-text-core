@@ -365,7 +365,7 @@ def _issuer_from_title(title: str | None) -> str | None:
     """
     if not title:
         return None
-    m = re.match(r"^(?:中华人民共和国)?([\u4e00-\u9fff]{2,12}?(?:部|委|委员会|总局|署|局|厅|政府|行))(?=令|公告)", title)
+    m = re.match(r"^(?:中华人民共和国)?([\u4e00-\u9fff]{2,12}?(?:部|委|委员会|总局|署|局|厅|政府|院|行))(?=令|公告)", title)
     return m.group(1) if m else None
 
 

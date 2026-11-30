@@ -141,3 +141,12 @@ def test_state_council_general_office_is_not_collapsed():
     assert _facet_issuer("国务院办公厅") == "国务院办公厅"
     # 其它办公厅仍按基机关归并（不误伤）
     assert _facet_issuer("财政部办公厅") == "财政部"
+
+
+def test_issuer_from_title_supports_court_and_state_council():
+    """标题前缀取机构须支持以「院」收尾者（国务院令/两高公告），否则 issuer 丢失。"""
+    from fd_text_core.verticals.gov.parser import _issuer_from_title
+    assert _issuer_from_title("中华人民共和国国务院令第783号") == "国务院"
+    assert _issuer_from_title("中华人民共和国最高人民法院公告") == "最高人民法院"
+    # 既有以「部」收尾仍正常（不误伤）
+    assert _issuer_from_title("中华人民共和国财政部令第116号") == "财政部"
