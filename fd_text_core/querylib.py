@@ -47,7 +47,11 @@ def _validate_facets(domain: str, facets: dict | None) -> dict:
         allowed = v.facets[key]
         vals = val if isinstance(val, (list, tuple)) else [val]
         for one in vals:
-            if one not in allowed:
+            try:
+                ok = one in allowed
+            except TypeError:  # dict/list 等不可哈希取值：按不在词表处理，仍报 FacetError
+                ok = False
+            if not ok:
                 raise FacetError(
                     f"facet「{key}」取值 {one!r} 不在词表内，可用={sorted(allowed)}"
                 )
