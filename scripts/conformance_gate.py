@@ -905,10 +905,11 @@ def cli() -> int:
         env_skips = {n for n, st, d in Results
                      if st == "SKIPPED" and d.startswith("缺 ")}
         holes = [n for n, st, _ in Results if st == "SKIPPED" and n not in env_skips]
-        if failed or holes:
-            print(f"\n❌ strict-ci 失败：失败 {len(failed)} 项 / 未请求 {len(holes)} 项"
+        if failed or holes or Violations:
+            print(f"\n❌ strict-ci 失败：失败 {len(failed)} 项 / 违规 {len(Violations)} 项"
+                  f" / 未请求 {len(holes)} 项"
                   + (f"（{', '.join(holes)}）" if holes else ""))
-            print("   环境缺失（缺 <变量>）导致的跳过不算失败；其它跳过必须补齐。")
+            print("   环境缺失（缺 <变量>）导致的跳过不算失败；其它跳过与违规必须补齐/修正。")
             return 1
         if env_skips:
             print(f"\n⚠️  strict-ci 通过，但有 {len(env_skips)} 项因环境缺失跳过"
