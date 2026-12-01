@@ -365,3 +365,11 @@ def test_saturated_detection():
     deg = EvalReport(summary={"hybrid": {"hits": 12, "mrr": 1.0, "ndcg": 1.0}},
                      degraded=["vector: x"], **base)
     assert deg.saturated is False  # 降级时判定不可信
+
+
+def test_hybrid_verdict_not_decidable_when_channel_missing():
+    """hybrid_not_worse docstring：缺任一通道即返回 None（不得把缺失读成 0 后判 True/False）。"""
+    rep = _report()
+    rep.summary.pop("vector")
+    rep.summary.pop("hybrid")
+    assert rep.hybrid_not_worse is None

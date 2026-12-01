@@ -100,7 +100,9 @@ class EvalReport:
     @property
     def hybrid_not_worse(self) -> bool | None:
         """混合通道不低于任一单通道（spec 的验收线）。缺向量时返回 None。"""
-        if self.degraded:
+        if self.degraded or any(
+            ch not in self.summary for ch in ("keyword", "vector", "hybrid")
+        ):
             return None
         hyb = self.summary.get("hybrid", {})
         for ch in ("keyword", "vector"):
