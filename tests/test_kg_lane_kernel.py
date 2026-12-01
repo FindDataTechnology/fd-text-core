@@ -810,3 +810,16 @@ def test_drop_incomplete_items_noop_without_model():
     data = {"edges": [{"fact": "x"}]}
     out, dropped = drop_incomplete_items(data, None)
     assert dropped == 0 and out == data
+
+
+def test_summary_counts_hit_after_leading_error_payload():
+    """逐题隔离：先报错后命中（混合证据）应记为命中，不得只看第一条而漏记。"""
+    r = lane_eval.EvalResult(
+        question=_q(),
+        baseline_evidence=['{"error": "RuntimeError: boom"}', "命中"],
+        kg_evidence=[{"error": "as_of 非法"}, {"fact": "ok"}],
+    )
+    s = lane_eval.EvalReport([r]).summary()
+    assert s["baseline_hits"] == 1 and s["kg_hits"] == 1
+    assert s["kg_only"] == 0 and s["baseline_only"] == 0
+    assert s["by_kind"]["temporal"]["both"] == 1

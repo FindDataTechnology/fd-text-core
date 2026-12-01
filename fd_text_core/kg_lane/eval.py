@@ -88,13 +88,20 @@ class EvalReport:
 
     @staticmethod
     def _hit(evidence: list[Any]) -> bool:
-        """有非空证据且不是错误载荷，记为命中。"""
-        if not evidence:
-            return False
-        first = evidence[0]
-        if isinstance(first, dict) and "error" in first:
-            return False
-        return not (isinstance(first, str) and first.strip().startswith('{"error"'))
+        """有非空证据且不是错误载荷，记为命中。
+
+        证据按步骤/工具累积，可能「先错误后命中」（逐题隔离：一侧失败不影响另一侧，
+        见 _run_baseline）。故须看全部证据，任一非错误非空即命中，不能只看第一条。
+        """
+        for item in evidence:
+            if isinstance(item, dict):
+                if "error" in item:
+                    continue
+            elif isinstance(item, str):
+                if not item.strip() or item.strip().startswith('{"error"'):
+                    continue
+            return True
+        return False
 
     def summary(self) -> dict[str, Any]:
         by_kind: dict[str, dict[str, int]] = {}
