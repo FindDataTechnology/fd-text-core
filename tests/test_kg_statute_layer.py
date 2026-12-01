@@ -786,3 +786,15 @@ def test_cli_seed_order_sql_params(monkeypatch):
     cli.fetch_records("postgresql://fake/law_db", limit=5, order="seed", seed="kg-audit-seed42")
     assert "md5(%s || l.id::text)" in captured["sql"]
     assert captured["params"] == ["kg-audit-seed42", 5]
+
+
+def test_deletion_targets_skip_prose_nodes_without_law_id():
+    """修复脚本对无 law_id 的节点只 SKIP 不删（docstring「整图其余节点不动」）。"""
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import kg_statute_repair_names as R
+
+    dirty = [{"uuid": "u-law", "law_id": 113, "name": "x", "clean_name": "x"},
+             {"uuid": "u-nolaw", "law_id": None, "name": "y", "clean_name": "y"}]
+    assert [d["uuid"] for d in R.deletion_targets(dirty)] == ["u-law"]

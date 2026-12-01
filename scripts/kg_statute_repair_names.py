@@ -76,6 +76,11 @@ def is_dirty_name(name: str) -> bool:
     return normalize_docno_issuer(dn) != dn
 
 
+def deletion_targets(dirty: list[dict]) -> list[dict]:
+    """可删的污点节点：只有带 law_id 的法规层节点；散文层节点按 SKIP 保持不动。"""
+    return [d for d in dirty if d.get("law_id") is not None]
+
+
 def find_dirty(graph) -> list[dict]:
     """扫图找污点节点（只读）。返回 [{uuid, name, law_id, clean_name, neighbors}]。
 
@@ -154,10 +159,11 @@ def main() -> int:
                 json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
         return 0
 
-    # 1) 删污点节点（连带其边）
-    for d in dirty:
+    # 1) 删污点节点（连带其边）；无 law_id 的散文层节点已在上面 SKIP，不删。
+    targets = deletion_targets(dirty)
+    for d in targets:
         graph.query("MATCH (n:Entity {uuid:$u}) DETACH DELETE n", {"u": d["uuid"]})
-    print(f"deleted {len(dirty)} dirty nodes (+incident edges)")
+    print(f"deleted {len(targets)} dirty nodes (+incident edges)")
 
     # 2) 只对这批 law_id（含邻接法规）重跑确定性建图
     law_ids = sorted({d["law_id"] for d in dirty if d["law_id"] is not None}
