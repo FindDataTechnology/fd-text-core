@@ -25,7 +25,7 @@ import pytest
 
 from fd_text_core import auth, wellknown
 from fd_text_core.line_token import ENV_ISSUER, ENV_LINE, ENV_PEM, LINE_NAME
-from tests.test_line_token import ISSUER, _PUB, mint
+from test_line_token import ISSUER, _PUB, mint
 
 SHARED = "t0ken-family-shape"
 DATA_PATH = "/mcp"
