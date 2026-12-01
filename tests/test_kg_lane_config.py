@@ -370,3 +370,9 @@ def test_walk_super_edge_threshold_default_and_validation():
 
     ok = config.from_dict(dict(cfg.to_dict(), walk_super_edge_threshold=120))
     assert ok.walk_super_edge_threshold == 120
+
+
+def test_invalid_value_type_raises_config_error():
+    """docstring：缺字段/非法值一律 ConfigError；类型错误不得裸抛 ValueError。"""
+    with pytest.raises(cfg.ConfigError):
+        cfg.from_dict(_valid_dict(walk_super_edge_threshold="abc"))

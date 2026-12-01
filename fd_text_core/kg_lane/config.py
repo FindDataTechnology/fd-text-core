@@ -228,8 +228,12 @@ def from_dict(raw: dict[str, Any]) -> KGVerticalConfig:
             walk_super_edge_threshold=int(raw.get("walk_super_edge_threshold", 50)),
             alias_lexicon=alias_lexicon,
         )
+    except ConfigError:
+        raise
     except KeyError as exc:
         raise ConfigError(f"missing required key: {exc}") from exc
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ConfigError(f"invalid config value: {exc}") from exc
     return cfg.validate()
 
 
