@@ -90,7 +90,7 @@ class SlidingWindow:
         cur_end = spans[0][0]
         for _s, e in spans:
             # 达到目标长度即收口；单个超长句自身成块（>= max_size 时立即收）
-            if cur_end - win_start >= self.target or e - win_start >= self.max_size:
+            if e - win_start >= self.target or e - win_start >= self.max_size:
                 yield (win_start, e, None)
                 win_start = e
             cur_end = e

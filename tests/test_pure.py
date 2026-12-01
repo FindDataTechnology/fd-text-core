@@ -723,3 +723,10 @@ def test_cold_store_key_does_not_alias_versions(monkeypatch):
     k1 = _placement(mk("A"))[0]
     k2 = _placement(mk("B"))[0]
     assert k1 and k2 and k1 != k2
+
+
+def test_sliding_window_closes_when_target_reached():
+    """target 分支须按「当前句末 e」判定收口（与 max_size 分支对称），不得慢一句。"""
+    text = "12345。" * 5  # 每句 6 字
+    chunks = chunk_text(text, SlidingWindow(target=10, max_size=100))
+    assert chunks[0].char_end == 12  # 2 句(12字)已达标；慢一句的旧实现给 18
