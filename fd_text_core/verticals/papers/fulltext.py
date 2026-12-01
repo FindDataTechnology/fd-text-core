@@ -61,8 +61,10 @@ def acquire_fulltext(
             blob, endpoint=grobid_endpoint, fetcher=grobid_fetcher
         )
         text = (parsed.full_text or "").strip()
-        if parsed.source_kind == "grobid-tei" and text:
-            return text, STATUS_GROBID
+        if parsed.source_kind == "grobid-tei":
+            # GROBID 正常回了 TEI：有正文记 grobid，解析出空正文记 parse-empty——
+            # 后者不是「没配 GROBID」，别让运维去查配置。
+            return (text, STATUS_GROBID) if text else ("", STATUS_PARSE_EMPTY)
         return "", STATUS_NEEDS_GROBID
 
     text = (parsed.full_text or "").strip()

@@ -296,3 +296,19 @@ def test_zero_success_is_visible_in_the_summary():
     assert summary["with_fulltext"] == 0
     assert summary["status_counts"] == {F.STATUS_FETCH_ERROR: 1}
     assert items[0]["metadata"]["has_fulltext"] == "false"
+
+
+def test_grobid_tei_without_body_is_parse_empty_not_needs_grobid():
+    """GROBID 正常返回合法 TEI 但正文为空 → parse-empty，不是 needs-grobid。
+    后者是「没配 GROBID」（运维去查配置）；真实原因是源解析为空。"""
+    empty_tei = ('<?xml version="1.0"?>'
+                 '<TEI xmlns="http://www.tei-c.org/ns/1.0">'
+                 '<teiHeader/><text><body/></text></TEI>')
+    text, status = F.acquire_fulltext(
+        _paper(),
+        throttler=H.Throttler(sleep=lambda s: None),
+        fetcher=lambda url, timeout=180: b"%PDF-1.7\n",
+        grobid_endpoint="http://grobid:8070",
+        grobid_fetcher=lambda url, body: empty_tei,
+    )
+    assert (text, status) == ("", F.STATUS_PARSE_EMPTY)
