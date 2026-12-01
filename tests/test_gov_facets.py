@@ -62,6 +62,8 @@ def test_project_respects_existing_metadata():
     assert out["issuer"] == "财政部"
     assert out["doc_type"] == "通知"
     assert out["sections"] == [["一", "正文"]]
+    # 原值必须留档可追溯（不能被归一值覆盖、也不该在与 issuer 相等时省略）
+    assert out["issuer_raw"] == "财政部办公厅"
 
 
 def test_project_is_deterministic():

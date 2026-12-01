@@ -201,8 +201,8 @@ def project_facets(record: dict) -> dict:
     out = {"issuer": _facet_issuer(raw_issuer), "doc_type": doc_type, "period": period}
     if sections:
         out["sections"] = sections
-    # issuer_raw 保留归一前原值以便追溯（不参与过滤）；有值才写。
-    n = _normalize_issuer(str(raw_issuer)) if raw_issuer else None
-    if n and n != out["issuer"]:
-        out["issuer_raw"] = n
+    # issuer_raw 保留「归一前原值」以便追溯（不参与过滤）；写原值本身，
+    # 不能写归一值、也不能在其与 issuer 相等时省略（否则原文如「财政部办公厅」丢失）。
+    if raw_issuer and str(raw_issuer) != out["issuer"]:
+        out["issuer_raw"] = str(raw_issuer)
     return out
