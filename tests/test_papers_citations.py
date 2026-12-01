@@ -120,3 +120,18 @@ def test_limit_is_capped(monkeypatch):
     seen = _patch_json(monkeypatch, {"meta": {"count": 10}, "results": []})
     C.openalex_citations(work_id="W1", limit=500, mailto="m")
     assert f"per-page={C.CITATION_LIMIT_MAX}" in seen["url"]
+
+
+def test_federated_search_injects_shared_arxiv_throttler(monkeypatch):
+    """papers_federated 必须遵守 arXiv 1 req/3s：未显式注入时用模块级共享 throttler（跨调用保状态）。"""
+    seen = []
+
+    def fake(query, limit=10, *, throttler=None, fetcher=None):
+        seen.append(throttler)
+        return C.ConnectorResult()
+
+    monkeypatch.setattr(C, "arxiv_search", fake)
+    C.federated_search("x", use=("arxiv",))
+    C.federated_search("y", use=("arxiv",))
+    assert seen[0] is not None
+    assert seen[0] is seen[1]

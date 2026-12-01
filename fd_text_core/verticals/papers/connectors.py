@@ -273,7 +273,7 @@ def federated_search(
     merged: list[dict] = []
     degraded: list[str] = []
     if "arxiv" in use:
-        r = arxiv_search(query, limit, throttler=throttler)
+        r = arxiv_search(query, limit, throttler=throttler or _ARXIV_THROTTLER)
         merged += r.hits
         degraded += r.degraded
     if "openalex" in use:
@@ -298,3 +298,7 @@ class _ArxivThrottler:  # 轻量 1 req/3s（与 harvest.Throttler 同语义，�
         if gap > 0:
             time.sleep(gap)
         self._last = max(self._last + self.interval, now) if self._last else time.monotonic()
+
+
+# 跨调用共享：间隔状态必须活过单次 federated_search，否则每次调用都从 0 开始。
+_ARXIV_THROTTLER = _ArxivThrottler()
