@@ -121,7 +121,8 @@ def _placement(d: Doc) -> tuple[str | None, str | None]:
                 d.content,
             )
         else:
-            content_col = d.content
+            # 空串不是 None——留空会让「正文无归处」守卫失效，静默入库后嵌入永久失败。
+            content_col = d.content or None
     if block_key is None and content_col is None:
         raise ValueError(
             f"文档 {d.domain}/{d.source}/{d.source_id} 正文无归处："

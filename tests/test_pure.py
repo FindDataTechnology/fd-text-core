@@ -145,6 +145,15 @@ def test_empty_both_paths_is_rejected_by_doc_validation():
     src = inspect.getsource(ingest._placement)
     assert "正文无归处" in src, "摄取入口应校验正文归处并明确报错"
 
+    # 行为断言：空串 content 不是 None，若不拦会被静默当成合法正文入库，
+    # 随后 embed worker「无正文可用」永久失败——须在入口按契约拒绝。
+    import pytest
+
+    from fd_text_core.ingest import Doc, _placement
+
+    with pytest.raises(ValueError, match="正文无归处"):
+        _placement(Doc(domain="papers", source="s", source_id="empty", title="t", content=""))
+
 
 def test_doc_strips_nul_bytes_from_content_title_and_metadata():
     """回归：正文里的 NUL 必须于入口清除。
