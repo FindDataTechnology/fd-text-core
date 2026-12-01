@@ -28,9 +28,10 @@ from pathlib import Path
 _CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]+")
 # 非 CJK 词：字母数字（含内部连字符/撇号，如 "well-known"）
 _WORD = re.compile(r"[A-Za-z0-9]+(?:['\-][A-Za-z0-9]+)*")
-# tsquery 安全过滤：只保留字词字符。产出的 token 直接进 to_tsquery，
-# 过滤是防注入面（`&|!():*` 等元字符不得穿过）
-_SAFE = re.compile(r"[\W_]+", re.UNICODE)
+# tsquery 安全过滤：保留字词字符 + 内部连字符/撇号（与 _WORD 同构，否则 well-known 写入成
+# well-known 而查询成 wellknown，CJK 垂类关键词通道英文带连字符/撇号查询恒 0 命中）；
+# 仍剥掉 `&|!():*` 等 tsquery 元字符与分隔符，防注入面不变。
+_SAFE = re.compile(r"[^\w'\-]+", re.UNICODE)
 
 _T2S_PATH = Path(__file__).parent / "data" / "t2s.json"
 

@@ -132,3 +132,8 @@ class TestT2sIsomorphism:
         query_side = set(cjk_tsquery("竇娥", t2s=False).split(" | "))
         assert not (write_side & query_side)
 
+
+
+def test_english_internal_hyphen_isomorphic():
+    """查询侧 cjk_tsquery 须与写入侧 cjk_tokens 同构：内部连字符/撇号不得被剥掉。"""
+    assert set(cjk_tsquery("well-known").split(" | ")) & set(cjk_tokens("well-known"))
