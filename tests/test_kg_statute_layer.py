@@ -89,6 +89,8 @@ def test_cn2int():
     assert sl.cn2int("一九八七") == 1987
     assert sl.cn2int("二○一二") == 2012
     assert sl.cn2int("二〇〇七") == 2007
+    # RE_CN_YEAR 明确接受 ASCII 0（[〇零…○0]{4}），转换器必须同口径
+    assert sl.cn2int("二0一二") == 2012
     assert sl.cn2int("十") == 10
     assert sl.cn2int("十二") == 12
     assert sl.cn2int("二十一") == 21
