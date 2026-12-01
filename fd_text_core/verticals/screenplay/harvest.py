@@ -215,7 +215,8 @@ def _cn_to_int(s: str) -> int | None:
         if ch in _CN_DIGITS:
             section = _CN_DIGITS[ch]
         elif ch == "十":
-            section = (section or 1) * 10
+            total += (section or 1) * 10
+            section = 0
         elif ch == "百":
             total += (section or 1) * 100
             section = 0

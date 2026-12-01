@@ -162,3 +162,12 @@ class TestCopyrightGate:
 
         title_page = "LONDON\nLONGMANS, GREEN, AND CO.\n_All rights reserved_\nPRINTED BY"
         assert looks_copyrighted(title_page) is False
+
+    def test_chinese_volume_numbers_beyond_ten(self):
+        """「十二」「二十四」等含十的卷序必须正确，否则多卷拼接会乱序。"""
+        from fd_text_core.verticals.screenplay.harvest import _cn_to_int, _vol_no
+
+        assert _cn_to_int("十二") == 12
+        assert _cn_to_int("二十四") == 24
+        assert _cn_to_int("十一") == 11
+        assert [_vol_no(t) for t in ("第一幕", "第十幕", "第十一幕", "第十二幕")] == [1, 10, 11, 12]
