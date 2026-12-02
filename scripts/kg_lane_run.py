@@ -36,6 +36,15 @@ def save_state(path: str, state: dict) -> None:
     Path(path).write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def plan_pending(episodes: list[dict], state: dict, rebuild: bool = False) -> tuple[dict, list[dict]]:
+    """待处理集与状态。``--rebuild`` 已先删图，状态必须同步从零起——
+    否则旧 done 会把全部 episode 过滤成 pending=0，图被删空且永不重建。"""
+    if rebuild:
+        state = {"done": [], "failed": []}
+    done = set(state["done"])
+    return state, [e for e in episodes if e["episode_id"] not in done]
+
+
 def load_episodes(path: str) -> list[dict]:
     return [
         json.loads(line)
@@ -121,11 +130,9 @@ async def main() -> int:
     if args.limit:
         episodes = episodes[: args.limit]
     kg.corpus_index = lane_mod.build_corpus_index(episodes)
-    state = load_state(args.state)
-    done = set(state["done"])
-    pending = [e for e in episodes if e["episode_id"] not in done]
+    state, pending = plan_pending(episodes, load_state(args.state), args.rebuild)
     print(f"vertical={cfg.name} group={cfg.group_id} total={len(episodes)} "
-          f"done={len(done)} pending={len(pending)}", flush=True)
+          f"done={len(state['done'])} pending={len(pending)}", flush=True)
 
     from datetime import datetime
 

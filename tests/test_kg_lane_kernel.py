@@ -823,3 +823,17 @@ def test_summary_counts_hit_after_leading_error_payload():
     assert s["baseline_hits"] == 1 and s["kg_hits"] == 1
     assert s["kg_only"] == 0 and s["baseline_only"] == 0
     assert s["by_kind"]["temporal"]["both"] == 1
+
+
+def test_rebuild_requeues_all_episodes():
+    """--rebuild 先删图，状态也必须从零起；否则旧 done 把全部 episode 过滤掉，图被删空。"""
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import kg_lane_run as R
+
+    episodes = [{"episode_id": "e1"}, {"episode_id": "e2"}]
+    state, pending = R.plan_pending(episodes, {"done": ["e1", "e2"], "failed": []}, rebuild=True)
+    assert [e["episode_id"] for e in pending] == ["e1", "e2"]
+    assert state == {"done": [], "failed": []}
