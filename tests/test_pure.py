@@ -783,3 +783,17 @@ def test_embedder_retries_transient_5xx_outside_the_short_list():
     r = e.embed(["hello"])
     assert len(calls) == 2, "5xx 必须退避重试"
     assert r.vectors[0] == [0.1, 0.2, 0.3, 0.4]
+
+
+def test_doc_strips_nul_from_identity_columns():
+    """身份列同样是 TEXT NOT NULL：NUL 必须在统一入口清掉，且清后判空。
+
+    回归：__post_init__ 只清 content/title/metadata，domain/source/source_id
+    的 NUL 会随 psycopg text 参数炸掉整批；先判空后清洗还会让 NUL-only id 通过。
+    """
+    from fd_text_core.ingest import Doc
+
+    d = Doc(domain="news", source="s\x00rc", source_id="i\x00d", title="t", content="正文")
+    assert (d.domain, d.source, d.source_id) == ("news", "src", "id")
+    with pytest.raises(ValueError, match="不可为空"):
+        Doc(domain="news", source="news-rss", source_id="\x00", title=None, content="x")

@@ -70,6 +70,14 @@ class Doc:
     def __post_init__(self) -> None:
         if self.origin not in VALID_ORIGINS:
             raise ValueError(f"origin 非法: {self.origin}，可用={VALID_ORIGINS}")
+        # 身份列同样是 TEXT NOT NULL 且按 text 参数绑定，NUL 一样会炸整批。
+        # 先清洗再判空：只有 NUL 的 id 会被显式拒绝，而不是带毒进 insert。
+        cleaned: list[str] = []
+        for _field in ("domain", "source", "source_id"):
+            _value = getattr(self, _field)
+            if isinstance(_value, str) and _NUL in _value:
+                setattr(self, _field, _value.replace(_NUL, ""))
+                cleaned.append(_field)
         if not (self.domain and self.source and self.source_id):
             raise ValueError("domain/source/source_id 均不可为空")
         # PostgreSQL 的 text 列与 jsonb 都拒收 NUL：psycopg 抛
@@ -80,7 +88,6 @@ class Doc:
         # 因为一条脏数据会让**整批**入库失败（2026-11-08 起 fd-info-ship-spool 连续 13 天
         # 每 5 分钟失败一次，5000 条全被 13 条毒数据拖死），所以在 Doc 这个统一入口清洗，
         # 而不是让每个 loader 各修一遍。清洗在 content_hash 之前，保证反复摄取哈希稳定。
-        cleaned: list[str] = []
         if self.content and _NUL in self.content:
             self.content = self.content.replace(_NUL, "")
             cleaned.append("content")
