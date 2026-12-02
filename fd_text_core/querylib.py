@@ -110,10 +110,23 @@ def _filters_sql(domain: str, facets: dict, origin: str | None) -> tuple[str, li
     return where, params
 
 
+def _like_escape(text: str) -> str:
+    """按 LIKE 字面转义（配合 SQL 的 ESCAPE '\\'）。
+
+    不转义时查询里的 % / _ 会当通配符，导致「原串精确命中」因子与
+    _exact_first 的 Python 子串判定不再对齐（`净利润50%` 会提升含
+    `净利润50` 的块）。反斜杠先转义，避免它把后续转义吃掉。
+    """
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def keyword_search(domain: str, query: str, limit: int, facets: dict | None = None) -> list[dict]:
     if not query.strip():
         return []
     where, params = _filters_sql(domain, facets or {}, None)
+    # 查询按 LIKE 字面转义：否则查询里的 % / _ 会当通配符，与 _exact_first
+    # 的 Python 子串语义不再对齐（两个分支共用一个转义值）。
+    like = _like_escape(query)
     if _cjk_enabled(domain):
         # 引擎分词查询：与写入侧 cjk_tokens_text 同构（两边只有一个来源，
         # 否则 token 永不相交、检索静默返回空——见 tokenize 模块 docstring）。
@@ -132,7 +145,7 @@ def keyword_search(domain: str, query: str, limit: int, facets: dict | None = No
             FROM corpus_chunks c
             JOIN corpus_documents d ON d.id = c.document_id AND d.status='current'
             WHERE c.domain=%s AND c.tsv @@ to_tsquery('simple', %s){where}
-            ORDER BY (c.chunk_text ILIKE '%%' || %s || '%%') DESC,
+            ORDER BY (c.chunk_text ILIKE '%%' || %s || '%%' ESCAPE '\\') DESC,
                      kw_score DESC, c.document_id, c.chunk_no
             LIMIT %s
         """
@@ -141,7 +154,7 @@ def keyword_search(domain: str, query: str, limit: int, facets: dict | None = No
         # query 之前——曾经写成 `[tq, domain, tq, query] + params`，于是带 facet 的
         # 关键词查询把 query 灌进元数据键位、把元数据键灌进数组位，
         # 直接报 `malformed array literal`（2026-11-13 生产实测）。
-        rows = fetch_all(sql, [tq, domain, tq] + params + [query, limit])
+        rows = fetch_all(sql, [tq, domain, tq] + params + [like, limit])
     else:
         # ILIKE（大小写不敏感）与 plainto_tsquery 的大小写折叠语义对齐。
         sql = f"""
@@ -151,13 +164,13 @@ def keyword_search(domain: str, query: str, limit: int, facets: dict | None = No
             FROM corpus_chunks c
             JOIN corpus_documents d ON d.id = c.document_id AND d.status='current'
             WHERE c.domain=%s AND c.tsv @@ plainto_tsquery(%s::regconfig, %s){where}
-            ORDER BY (c.chunk_text ILIKE '%%' || %s || '%%') DESC,
+            ORDER BY (c.chunk_text ILIKE '%%' || %s || '%%' ESCAPE '\\') DESC,
                      kw_score DESC, c.document_id, c.chunk_no
             LIMIT %s
         """
         cfg = _tsv_config(domain)
         # 同上：facets 的参数排在 ILIKE 的 query 之前（占位符在 SQL 里就在它前面）。
-        rows = fetch_all(sql, [cfg, query, domain, cfg, query] + params + [query, limit])
+        rows = fetch_all(sql, [cfg, query, domain, cfg, query] + params + [like, limit])
     for r in rows:
         r["by"] = "keyword"
     return rows

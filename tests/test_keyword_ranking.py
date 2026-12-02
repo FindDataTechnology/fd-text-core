@@ -129,3 +129,15 @@ def test_exact_first_stable_within_group_by_rrf():
     ]
     out = querylib._exact_first(rows, "自然资函〔2026〕593号")
     assert [r["id"] for r in out] == [2, 1, 3]  # 含串组内 rrf 降序（1/61 > 1/63），无串垫底
+
+
+def test_exact_match_factor_escapes_like_wildcards(capture):
+    """ILIKE 因子必须把查询按 LIKE 字面转义并声明 ESCAPE。
+
+    回归：查询里的 % / _ 当通配符，`净利润50%` 会提升含 `净利润50` 的块，
+    与 _exact_first 的 Python 子串语义不再对齐（docstring 说两者对齐）。
+    """
+    querylib.keyword_search("papers", "增长50%_x", limit=5)
+    sql, params = capture.calls[0]
+    assert "ESCAPE" in sql
+    assert params[-2] == "增长50\\%\\_x"
