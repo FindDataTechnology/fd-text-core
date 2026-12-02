@@ -127,6 +127,7 @@ def main() -> int:
         max_records=args.max,
         from_date=args.from_date,
         until_date=until,
+        throttler=throttler,
     ):
         papers.extend(batch)
         collected = len(papers)

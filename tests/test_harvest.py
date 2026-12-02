@@ -154,3 +154,33 @@ def test_no_records_match_yields_empty_batch_not_error():
                                   fetcher=lambda u, timeout=60: xml,
                                   from_date="2026-10-10", until_date="2026-10-10"))
     assert got == [([], None)]
+
+
+def test_load_papers_shares_one_throttler_across_phases(monkeypatch):
+    """harvest 与 fulltext 必须共用同一个 Throttler（ToU 限额按请求算，不是按接口算）。"""
+    import sys as _sys
+
+    _sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import load_papers as L
+
+    seen = {}
+
+    def fake_harvest(**kw):
+        seen["harvest"] = kw.get("throttler")
+        return iter([([], None)])
+
+    def fake_build(papers, **kw):
+        seen["build"] = kw.get("throttler")
+        return [], {"total": 0, "with_fulltext": 0, "status_counts": {}}
+
+    monkeypatch.setattr(L.H, "harvest_metadata", fake_harvest)
+    monkeypatch.setattr(L.F, "build_documents", fake_build)
+    monkeypatch.setattr(L, "load_documents", lambda docs, **kw: {})
+    monkeypatch.setattr(L, "build_embedder", lambda args: (object(), "fake"))
+    monkeypatch.setattr(L.embed_worker, "run_once",
+                        lambda *a, **kw: type("R", (), {"claimed": 0, "embedded": 0,
+                                                       "chunks": 0, "failed": 0})())
+    monkeypatch.setattr(_sys, "argv", ["load_papers.py", "--from", "2026-01-01", "--max", "1"])
+    assert L.main() == 0
+    assert seen["harvest"] is not None
+    assert seen["harvest"] is seen["build"]
