@@ -35,7 +35,7 @@ _BOOK_TITLE = re.compile(r"[《〈]([^》〉]+)[》〉]")
 #    内部一致（既有测试锁定），不强行统一。
 _ISSUER_HEAD = r"[一-龥]{1,20}(?:部|委|局|署|府|厅|会|院|行|司|关)"
 _SEQ_NO = r"第[0-9零一二三四五六七八九十百]+号"
-_DOC_NUM_CORE = rf"(?:{_ISSUER_HEAD}令{_SEQ_NO}|\d{{4}}年{_SEQ_NO}|[〔\[]\d{{4}}[〕\]]\s*\d+号|{_SEQ_NO})"
+_DOC_NUM_CORE = rf"(?:{_ISSUER_HEAD}令{_SEQ_NO}|\d{{4}}年{_SEQ_NO}|[一-龥A-Za-z]{{1,12}}\s*[〔\[]\s*\d{{4}}\s*[〕\]]\s*第?\s*[0-9一二三四五六七八九十百零〇]+\s*号|[〔\[]\d{{4}}[〕\]]\s*\d+号|{_SEQ_NO})"
 _DOC_NUM_WRAPPED = re.compile(rf"[（(]\s*({_DOC_NUM_CORE})\s*[)）]")
 _DOC_NUM = re.compile(r"[〔\[]\d{4}[〕\]]\s*\d+号|第[0-9零一二三四五六七八九十百]+号")
 # 法规名后缀：用于判定「这是法规主体名」

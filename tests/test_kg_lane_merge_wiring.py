@@ -337,6 +337,17 @@ def test_merger_split_reports_article_and_doc_number():
     assert "第113号" in sp2.name  # 文号内联保留：身份区分靠它
 
 
+def test_docno_prefixed_issue_number_wrapped_form_matches_builder():
+    """机关简称 + 发文字号（国办发〔2020〕5号）的括号形态也必须整段消费，
+    与 statute_layer 的 inline_docno 形态产出同一节点名。"""
+    m = merge.EntityMerger()
+    prose = m.canonical("《国务院办公厅关于印发X的通知》（国办发〔2020〕5号）")
+    builder = merge.inline_docno(
+        merge.canonical_name("国务院办公厅关于印发X的通知"), "国办发〔2020〕5号")
+    assert prose == builder == "国务院办公厅关于印发X的通知（国办发〔2020〕5号）"
+    assert m.canonical(prose) == prose
+
+
 def test_docno_wrapped_form_matches_builder_inline_form():
     """跨层身份对齐（kg-lane-delivery-v1 集成期定案）：
 
