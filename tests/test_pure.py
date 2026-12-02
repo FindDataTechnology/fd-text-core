@@ -761,3 +761,25 @@ def test_pool_creation_failure_does_not_cache_a_closed_pool(monkeypatch):
                 db.get_pool(settings=SimpleNamespace(database_url="postgresql://x"))
     finally:
         db.reset_pool()
+
+
+def test_embedder_retries_transient_5xx_outside_the_short_list():
+    """任何 5xx 都按瞬时故障重试（docstring: 429/5xx/超时）。
+
+    回归：可重试判定是四元素白名单，Cloudflare 520/522/524 等真实瞬时
+    5xx 被当确定错误立即失败，向量通道无谓降级。
+    """
+    from fd_text_core.embedding import Embedder
+
+    calls: list[int] = []
+
+    def post(url, payload, headers, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            return 522, {"error": "origin down"}
+        return 200, {"data": [{"index": 0, "embedding": [0.1, 0.2, 0.3, 0.4]}]}
+
+    e = Embedder("https://x/v1", "k", "m", post=post, sleep=lambda s: None)
+    r = e.embed(["hello"])
+    assert len(calls) == 2, "5xx 必须退避重试"
+    assert r.vectors[0] == [0.1, 0.2, 0.3, 0.4]

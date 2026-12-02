@@ -102,7 +102,10 @@ class Embedder:
                 last = exc
             if status is not None and 200 <= status < 300:
                 return self._parse(body, len(texts))
-            retryable = status in RETRYABLE_STATUS or status is None
+            # docstring 的口径是「429/5xx/超时」：任何 5xx 都按瞬时故障重试，
+            # 不只白名单里的四个。Cloudflare 520/522/524 等代理错误也在此列
+            # （kg_lane/embedding.py 的兄弟实现同样用 >=500）。
+            retryable = status is None or status >= 500 or status in RETRYABLE_STATUS
             msg = f"嵌入请求 status={status} body={str(body)[:200]}"
             if status is not None and 400 <= status < 500 and status not in RETRYABLE_STATUS:
                 raise EmbeddingUnavailable(f"{msg}（确定的客户端错误，不重试）")
