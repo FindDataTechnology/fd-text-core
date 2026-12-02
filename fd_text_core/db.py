@@ -39,6 +39,10 @@ def get_pool(settings: Settings | None = None) -> ConnectionPool:
                     _pool = ConnectionPool(s.database_url, min_size=1, max_size=8, open=False)
                     _pool.open(wait=True, timeout=10)
                 except Exception as exc:  # 上游不可达 -> 诚实抛
+                    # 失败的池不能留在缓存里：open(wait=True) 失败会关闭池，
+                    # 后续每次 get_pool 都拿到同一个已关池 → PoolClosed 而非
+                    # UpstreamUnavailable，且 PG 恢复后也不会重建。
+                    _pool = None
                     raise UpstreamUnavailable(f"PG 不可达: {type(exc).__name__}: {exc}") from exc
     return _pool
 

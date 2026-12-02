@@ -730,3 +730,34 @@ def test_sliding_window_closes_when_target_reached():
     text = "12345。" * 5  # 每句 6 字
     chunks = chunk_text(text, SlidingWindow(target=10, max_size=100))
     assert chunks[0].char_end == 12  # 2 句(12字)已达标；慢一句的旧实现给 18
+
+
+def test_pool_creation_failure_does_not_cache_a_closed_pool(monkeypatch):
+    """建池失败不得把已关闭的池留在缓存里。
+
+    回归：get_pool 先赋值 _pool 再 open(wait=True)；open 失败会把池关掉并
+    抛 UpstreamUnavailable，但缓存仍是这个已关池 → 后续每次调用拿到
+    PoolClosed（不是 UpstreamUnavailable），PG 恢复后也不重建。
+    """
+    from types import SimpleNamespace
+
+    from fd_text_core import db
+
+    class _BrokenPool:
+        def __init__(self, *a, **k):
+            pass
+
+        def open(self, wait=True, timeout=10):
+            raise RuntimeError("boom")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(db, "ConnectionPool", _BrokenPool)
+    db.reset_pool()
+    try:
+        for _ in range(2):  # 两次都必须重建并显式报上游不可用
+            with pytest.raises(db.UpstreamUnavailable):
+                db.get_pool(settings=SimpleNamespace(database_url="postgresql://x"))
+    finally:
+        db.reset_pool()
