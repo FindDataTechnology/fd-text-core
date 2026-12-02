@@ -109,3 +109,46 @@ def test_self_check_unavailable_is_not_model_drift():
            / "scripts" / "load_news_spool.py").read_text()
     assert "except embed_worker.SelfCheckUnavailable" in src
     assert "本轮不做" in src
+
+
+def test_partial_chunk_write_is_completed_on_rerun(monkeypatch):
+    """崩溃后重跑必须补齐缺失切块，不能因已有前缀块就整体跳过。
+
+    回归：ensure_chunks 旧实现见任意一块即 return 0。execute 逐块提交，
+    SIGKILL/驱逐会留下已提交前缀；reclaim_stale 把任务放回 pending 后，
+    旧逻辑让尾块永久缺失（关键词/向量/read_chunks 一起丢正文）。
+    """
+    from types import SimpleNamespace
+
+    from fd_text_core import embed_worker as w
+
+    chunks = [
+        SimpleNamespace(chunk_no=i, chunk_text=f"t{i}", char_start=i, char_end=i + 1, section_path=None)
+        for i in range(3)
+    ]
+    writes = []
+    monkeypatch.setattr(w, "get_strategy", lambda d: object())
+    monkeypatch.setattr(w, "chunk_text", lambda text, strat: chunks)
+    monkeypatch.setattr(w, "verify_lossless", lambda text, cs: (True, ""))
+    monkeypatch.setattr(w, "fetch_one", lambda *a, **k: {"n": 1})  # 已提交 1/3 块
+    monkeypatch.setattr(w, "execute", lambda sql, params=None: writes.append(params))
+    monkeypatch.setattr(w, "_cjk_enabled", lambda d: False)
+    monkeypatch.setattr(w, "_tsv_config", lambda d: "simple")
+
+    n = w.ensure_chunks({"id": 7, "domain": "papers"}, "abc")
+    assert [p[2] for p in writes] == [0, 1, 2], "重跑必须补齐缺失尾块"
+    assert n == len(chunks)
+
+
+def test_complete_chunks_are_still_skipped(monkeypatch):
+    """已写全的文档不重复切/写（保持原幂等语义）。"""
+    from fd_text_core import embed_worker as w
+
+    writes = []
+    monkeypatch.setattr(w, "get_strategy", lambda d: object())
+    monkeypatch.setattr(w, "chunk_text", lambda text, strat: [object(), object()])
+    monkeypatch.setattr(w, "fetch_one", lambda *a, **k: {"n": 2})
+    monkeypatch.setattr(w, "execute", lambda sql, params=None: writes.append(params))
+
+    assert w.ensure_chunks({"id": 7, "domain": "papers"}, "abc") == 0
+    assert writes == []

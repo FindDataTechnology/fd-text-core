@@ -111,14 +111,19 @@ class WorkerResult:
 
 
 def ensure_chunks(doc_row: dict, text: str) -> int:
-    """按垂域策略切块入库（幂等：已有切块则跳过），返回写入块数。"""
+    """按垂域策略切块入库（幂等：已有切块则跳过），返回写入块数。
+
+    幂等判据是「已有块数 >= 本次应得块数」，不是「有任意一块」。中断后
+    重跑（reclaim_stale 正是为崩溃恢复设计的）时，库里可能只有已提交的前缀；
+    只判 >0 会把缺失的尾块永久丢掉。ON CONFLICT DO NOTHING 让补写安全。
+    """
+    strategy = get_strategy(doc_row["domain"])
+    chunks = chunk_text(text, strategy)
     existing = fetch_one(
         "SELECT count(*)::int AS n FROM corpus_chunks WHERE document_id=%s", (doc_row["id"],)
     )
-    if existing and existing["n"] > 0:
+    if existing and existing["n"] >= len(chunks):
         return 0
-    strategy = get_strategy(doc_row["domain"])
-    chunks = chunk_text(text, strategy)
     ok, detail = verify_lossless(text, chunks)
     if not ok:
         raise ValueError(f"document {doc_row['id']} 切块不无损：{detail}")
