@@ -25,7 +25,7 @@ dependencies = [
     # 漏声明时镜像里没有 PyJWT，线票轨静默 not_configured（门不挂）而本机测试照绿
     # ——fd-info 当日就是靠这条注释记住的。`[crypto]` 带 ES256/EdDSA 需要的后端。
     "pyjwt[crypto]>=2.8",
-    "fd-line-auth>=0.1.1",
+    "fd-line-auth>=0.1.2",
 ]
 
 [project.optional-dependencies]
