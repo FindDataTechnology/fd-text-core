@@ -1,7 +1,7 @@
 """KG 车道查询工具族的挂载层（kg-lane-delivery-v1 D4）。
 
 只做转发与契约适配，查询逻辑零新写——全部转发 `kg_lane/query.py` 的既有
-查询面（search_facts / walk / 时点过滤）。三件适配：
+查询面（search_facts / walk / 时点过滤 / related / citing / overruled_by）。六件适配：
 
 1. **group_id 路由**：`domain` 参数 -> 垂域 KG 配置声明的图名
    （`kg_lane/config.py` 注册表 + `kg_lane/verticals/*.kg.json`）。
@@ -25,6 +25,20 @@ from datetime import datetime, timezone
 from typing import Any
 
 KG_DOMAINS_HINT = "已配置垂域图见 fd_text_core/kg_lane/verticals/*.kg.json"
+
+
+def _parse_as_of(as_of: str) -> datetime:
+    """解析 ISO8601 时间；裸日期按 UTC 解释（与图内 aware 时效字段可直接比较）。"""
+    at = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+    if at.tzinfo is None:
+        at = at.replace(tzinfo=timezone.utc)
+    return at
+
+
+def _limit_error(limit: int, _err):
+    if not isinstance(limit, int) or limit < 1:
+        return _err("KG_INPUT_INVALID", f"limit 必须为 >= 1 的整数，收到 {limit!r}")
+    return None
 
 
 def _ok(payload: dict) -> dict:
@@ -344,16 +358,12 @@ def register_kg_tools(mcp_instance, _err) -> None:
         if err_res is not None:
             return err_res
         try:
-            at = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+            at = _parse_as_of(as_of)
         except ValueError:
             return _err(
                 "KG_INPUT_INVALID",
                 f"as_of 不是合法 ISO8601 时间: {as_of!r}（示例：2024-06-01 或 2024-06-01T00:00:00+08:00）",
             )
-        # 裸日期按 UTC 解释：图内时效字段是 aware（lane 序列化带 offset），
-        # naive 与 aware 直接比较会 TypeError 而不是过滤
-        if at.tzinfo is None:
-            at = at.replace(tzinfo=timezone.utc)
         facts, err_res = await _run(surface.search_facts(query, limit=limit, as_of=at))
         if err_res is not None:
             return err_res
@@ -362,4 +372,92 @@ def register_kg_tools(mcp_instance, _err) -> None:
         if err_res is not None:
             return err_res
         return _ok({"domain": domain, "graph": group_id, "as_of": at.isoformat(),
+                    "facts": rows, "count": len(rows), "degraded": degraded})
+
+    @mcp_instance.tool(
+        name="kg_related",
+        description="KG 车道：实体直接关系查询——返回与该实体直接相连的事实（出边+入边），可按 as_of 过滤时效",
+        annotations=annotations_for("kg_related"),
+    )
+    async def kg_related(domain: str, entity: str, as_of: str | None = None,
+                         limit: int = 20) -> dict:
+        surface, group_id, err_res = await _surface(domain, _err)
+        if err_res is not None:
+            return err_res
+        err_res = _limit_error(limit, _err)
+        if err_res is not None:
+            return err_res
+        at: datetime | None = None
+        if as_of is not None:
+            try:
+                at = _parse_as_of(as_of)
+            except ValueError:
+                return _err(
+                    "KG_INPUT_INVALID",
+                    f"as_of 不是合法 ISO8601 时间: {as_of!r}（示例：2024-06-01 或 2024-06-01T00:00:00+08:00）",
+                )
+        facts, err_res = await _run(surface.related(entity, as_of=at, limit=limit))
+        if err_res is not None:
+            return err_res
+        degraded: list[str] = []
+        rows, err_res = await _run(_decorate_facts(facts, surface, domain, degraded))
+        if err_res is not None:
+            return err_res
+        return _ok({"domain": domain, "graph": group_id, "entity": entity,
+                    "as_of": at.isoformat() if at else None,
+                    "facts": rows, "count": len(rows), "degraded": degraded})
+
+    @mcp_instance.tool(
+        name="kg_citing",
+        description="KG 车道：谁引用了该实体——以该实体为被引对象且关系/事实含引用语义（适用/依据/援引/CITES等）的事实",
+        annotations=annotations_for("kg_citing"),
+    )
+    async def kg_citing(domain: str, entity: str, as_of: str | None = None,
+                        limit: int = 20) -> dict:
+        surface, group_id, err_res = await _surface(domain, _err)
+        if err_res is not None:
+            return err_res
+        err_res = _limit_error(limit, _err)
+        if err_res is not None:
+            return err_res
+        at: datetime | None = None
+        if as_of is not None:
+            try:
+                at = _parse_as_of(as_of)
+            except ValueError:
+                return _err(
+                    "KG_INPUT_INVALID",
+                    f"as_of 不是合法 ISO8601 时间: {as_of!r}（示例：2024-06-01 或 2024-06-01T00:00:00+08:00）",
+                )
+        facts, err_res = await _run(surface.citing(entity, as_of=at, limit=limit))
+        if err_res is not None:
+            return err_res
+        degraded: list[str] = []
+        rows, err_res = await _run(_decorate_facts(facts, surface, domain, degraded))
+        if err_res is not None:
+            return err_res
+        return _ok({"domain": domain, "graph": group_id, "entity": entity,
+                    "as_of": at.isoformat() if at else None,
+                    "facts": rows, "count": len(rows), "degraded": degraded})
+
+    @mcp_instance.tool(
+        name="kg_overruled_by",
+        description="KG 车道：该实体被谁推翻/废止/取代——关系/事实含推翻语义，或边带失效窗口（invalid_at/expired_at）",
+        annotations=annotations_for("kg_overruled_by"),
+    )
+    async def kg_overruled_by(domain: str, entity: str, limit: int = 20) -> dict:
+        surface, group_id, err_res = await _surface(domain, _err)
+        if err_res is not None:
+            return err_res
+        err_res = _limit_error(limit, _err)
+        if err_res is not None:
+            return err_res
+        facts, err_res = await _run(surface.overruled_by(entity, limit=limit))
+        if err_res is not None:
+            return err_res
+        degraded: list[str] = []
+        rows, err_res = await _run(_decorate_facts(facts, surface, domain, degraded))
+        if err_res is not None:
+            return err_res
+        return _ok({"domain": domain, "graph": group_id, "entity": entity,
                     "facts": rows, "count": len(rows), "degraded": degraded})

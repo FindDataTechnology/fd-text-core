@@ -38,9 +38,12 @@ from .verticals.registry import list_verticals
 VERBS = ("search", "presets", "semantic_search", "federated", "read")
 
 #: KG 车道查询工具族（kg-lane-delivery-v1 D4）：引擎级新增族，不进 `<domain>_*`
-#: 命名空间；工具面固定三件，与 kg_lane 查询面一一对应。只读、幂等、封闭世界
+#: 命名空间；工具面固定六件，与 kg_lane 查询面一一对应。只读、幂等、封闭世界
 #: （图是车道批处理产出的版本化工件，同一图版本上同一查询恒得同一批事实）。
-KG_TOOLS = ("kg_search_facts", "kg_walk", "kg_facts_as_of")
+KG_TOOLS = (
+    "kg_search_facts", "kg_walk", "kg_facts_as_of",
+    "kg_related", "kg_citing", "kg_overruled_by",
+)
 
 #: 只读 + 幂等 + 封闭语料。
 READ_ONLY: dict[str, Any] = {

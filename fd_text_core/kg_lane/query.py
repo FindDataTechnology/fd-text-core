@@ -22,6 +22,23 @@ from typing import Any, Protocol
 
 DEFAULT_FANOUT_CAP = 200
 
+# 只读关系查询（related / citing / overruled_by）的默认返回上限与语义词表。
+# 关系名由 LLM 抽取产出（中文如「适用」/英文如 CITES / APPLIES_LAW），
+# 语义判断用「关系名 + 事实文本」的中英关键词表，而非精确枚举匹配。
+DEFAULT_RELATION_LIMIT = 20
+
+#: 「引用」语义：关系名或事实文本命中其一即算被引用。
+CITING_KEYWORDS: tuple[str, ...] = (
+    "适用", "依据", "引用", "参照", "援引", "引据", "援用",
+    "cites", "cite", "applies", "apply", "applies_law", "references", "refers_to",
+)
+
+#: 「推翻/废止/取代」语义：关系名或事实文本命中其一即算被推翻。
+OVERRULE_KEYWORDS: tuple[str, ...] = (
+    "推翻", "废止", "失效", "取代", "替代", "修订", "变更", "撤销", "废除",
+    "overrule", "supersede", "superseded", "repeal", "revoke", "amend", "replace",
+)
+
 
 @dataclass
 class NodeRecord:
@@ -99,6 +116,27 @@ def fact_valid_at(edge: EdgeRecord, at: datetime) -> bool:
     if edge.valid_at is not None and at < _as_utc(edge.valid_at):
         return False
     return not (edge.invalid_at is not None and at >= _as_utc(edge.invalid_at))
+
+
+def _check_limit(limit: int) -> int:
+    if limit < 1:
+        raise ValueError("limit must be >= 1")
+    return limit
+
+
+def _dedupe_edges(edges: list[EdgeRecord]) -> list[EdgeRecord]:
+    seen: set[str] = set()
+    out: list[EdgeRecord] = []
+    for edge in edges:
+        if edge.uuid not in seen:
+            seen.add(edge.uuid)
+            out.append(edge)
+    return out
+
+
+def _matches_keywords(edge: EdgeRecord, keywords: tuple[str, ...]) -> bool:
+    text = f"{edge.name or ''} {edge.fact or ''}".lower()
+    return any(k.lower() in text for k in keywords)
 
 
 @dataclass
@@ -277,6 +315,60 @@ class KGLaneQuery:
 
         edges = list(seen_edges.values())[:cap]
         return await self._to_views(edges, as_of)
+
+    # ---- 只读关系查询（related / citing / overruled_by）--------------------------
+    #
+    # 这三个查询只读图，不写任何状态。语义判断走关系名 + 事实文本的关键词表
+    # （同一条边两次抽取可能写作「适用法律」或「applies」）。口径与 fd-legal-kg
+    # 试点 query.py 保持一致，后端仍走本车道的 group_id 切图。
+
+    async def _touching(self, name: str) -> tuple[list[EdgeRecord], set[str]]:
+        nodes = await self.backend.get_nodes_by_name(name, self.group_ids)
+        if not nodes:
+            return [], set()
+        uuids = {n.uuid for n in nodes}
+        edges = await self.backend.get_edges_touching_nodes(
+            sorted(uuids), group_id=self.group_ids[0],
+        )
+        return _dedupe_edges(edges), uuids
+
+    async def related(self, name: str, *, as_of: datetime | None = None,
+                      limit: int = DEFAULT_RELATION_LIMIT) -> list[FactView]:
+        """与该实体直接相连的事实（出边 + 入边），按 as_of 过滤有效性，最多 limit 条。"""
+        limit = _check_limit(limit)
+        edges, _ = await self._touching(name)
+        views = await self._to_views(edges, as_of)
+        return views[:limit]
+
+    async def citing(self, name: str, *, as_of: datetime | None = None,
+                     limit: int = DEFAULT_RELATION_LIMIT) -> list[FactView]:
+        """「谁引用了它」：以该实体为被引对象（边 target）且关系/事实含引用语义的事实。
+
+        方向约定：被引方是 target（如「指导案例24号 —适用→ 故意伤害罪」「某案 —依据→ 民法典」）。
+        源方是实体而语义为「被引用」的反向写法不在本查询口径内（用 related 取全量）。
+        """
+        limit = _check_limit(limit)
+        edges, uuids = await self._touching(name)
+        picked = [e for e in edges
+                  if e.target_node_uuid in uuids and _matches_keywords(e, CITING_KEYWORDS)]
+        views = await self._to_views(picked, as_of)
+        return views[:limit]
+
+    async def overruled_by(self, name: str, *,
+                           limit: int = DEFAULT_RELATION_LIMIT) -> list[FactView]:
+        """「它被谁/什么推翻、废止、取代」：关系/事实含推翻语义，或边已带失效窗口
+        （invalid_at / expired_at 非空——graphiti 对被推翻的事实标记失效而非删除）。
+
+        刻意不接受 as_of 过滤：失效边本身就是答案；返回的 FactView 原样携带
+        validity_window（valid_at/invalid_at/expired_at）供调用方判断何时被推翻。
+        """
+        limit = _check_limit(limit)
+        edges, _ = await self._touching(name)
+        picked = [e for e in edges
+                  if _matches_keywords(e, OVERRULE_KEYWORDS)
+                  or e.invalid_at is not None or e.expired_at is not None]
+        views = await self._to_views(picked, None)
+        return views[:limit]
 
 
 class GraphitiQueryBackend:

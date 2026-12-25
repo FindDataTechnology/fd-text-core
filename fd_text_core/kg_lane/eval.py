@@ -97,9 +97,9 @@ class EvalReport:
             if isinstance(item, dict):
                 if "error" in item:
                     continue
-            elif isinstance(item, str):
-                if not item.strip() or item.strip().startswith('{"error"'):
-                    continue
+            elif isinstance(item, str) and (
+                    not item.strip() or item.strip().startswith('{"error"')):
+                continue
             return True
         return False
 

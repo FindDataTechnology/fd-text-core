@@ -1,7 +1,7 @@
 """KG 工具族挂载测试（全离线，fake query backend，不起真图）。
 
 覆盖 kg-lane-delivery-v1 任务 4.1-4.3 的代码与测试部分：
-  - 三条 KG 工具的 happy path（provenance 三元组 + 时效标注逐字段断言）
+  - 六条 KG 工具的 happy path（provenance 三元组 + 时效标注逐字段断言）
   - 图缺失显式结构化错误（FalkorDB 空图陷阱：不验图就会拿空集冒充「无事实」）
   - tool-surface manifest 双向一致 + selfcheck 期望面覆盖
   - 既有面零变化回归：挂载 KG 族后 tools/list 里既有 15 工具契约逐项不变，
@@ -213,6 +213,89 @@ def test_kg_facts_as_of_naive_datetime_assumed_utc(fake_backend):
         "2023修正版自2024年3月1日起施行并替代2017修正版"}
 
 
+# ------------------------------------------------- 只读关系查询（related/citing/overruled_by）
+
+def test_kg_related_happy_path_and_as_of_filter(fake_backend):
+    r = _call("kg_related", {"domain": "legal", "entity": "中华人民共和国刑法（2017修正）"})
+    assert r.is_error is False
+    data = r.data
+    assert data["ok"] is True and data["graph"] == "legal_v2"
+    assert data["entity"] == "中华人民共和国刑法（2017修正）"
+    assert data["count"] == 2
+    assert {f["fact"] for f in data["facts"]} == {
+        "2023修正版自2024年3月1日起施行并替代2017修正版",
+        "指导案例1号援引2017修正版刑法",
+    }
+    for f in data["facts"]:
+        _assert_fact_contract(f)
+
+    # 2025 时点：e2 已失效，只留 e1
+    r_new = _call("kg_related", {"domain": "legal",
+                                 "entity": "中华人民共和国刑法（2017修正）",
+                                 "as_of": "2025-01-01T00:00:00+00:00"})
+    assert r_new.is_error is False
+    assert {f["fact"] for f in r_new.data["facts"]} == {
+        "2023修正版自2024年3月1日起施行并替代2017修正版"}
+    assert r_new.data["as_of"] == "2025-01-01T00:00:00+00:00"
+
+    # limit 截断 + 未知实体返回空集而非报错
+    r_lim = _call("kg_related", {"domain": "legal",
+                                 "entity": "中华人民共和国刑法（2017修正）", "limit": 1})
+    assert r_lim.data["count"] == 1
+    r_none = _call("kg_related", {"domain": "legal", "entity": "不存在的实体"})
+    assert r_none.is_error is False and r_none.data["count"] == 0
+
+
+def test_kg_citing_happy_path(fake_backend):
+    r = _call("kg_citing", {"domain": "legal", "entity": "中华人民共和国刑法（2017修正）"})
+    assert r.is_error is False
+    assert r.data["count"] == 1
+    assert {f["fact"] for f in r.data["facts"]} == {"指导案例1号援引2017修正版刑法"}
+    for f in r.data["facts"]:
+        _assert_fact_contract(f)
+    # 被引用方必须是 target：指导案例1号是源方，对它查 citing 为空
+    r_src = _call("kg_citing", {"domain": "legal", "entity": "指导案例1号"})
+    assert r_src.is_error is False and r_src.data["count"] == 0
+    # 2025 时点 e2 已失效，引用不再成立
+    r_old = _call("kg_citing", {"domain": "legal",
+                                "entity": "中华人民共和国刑法（2017修正）",
+                                "as_of": "2025-01-01"})
+    assert r_old.is_error is False and r_old.data["count"] == 0
+
+
+def test_kg_overruled_by_happy_path(fake_backend):
+    r = _call("kg_overruled_by", {"domain": "legal",
+                                  "entity": "中华人民共和国刑法（2017修正）"})
+    assert r.is_error is False
+    data = r.data
+    # e1 命中「替代」；e2 关系/事实未命中关键词但带 invalid_at 失效窗口，同样计入
+    assert data["count"] == 2
+    assert {f["fact"] for f in data["facts"]} == {
+        "2023修正版自2024年3月1日起施行并替代2017修正版",
+        "指导案例1号援引2017修正版刑法",
+    }
+    for f in data["facts"]:
+        _assert_fact_contract(f)
+
+
+def test_kg_relation_input_validation(fake_backend):
+    for tool, args in (
+        ("kg_related", {"domain": "legal", "entity": "中华人民共和国刑法（2017修正）",
+                        "limit": 0}),
+        ("kg_citing", {"domain": "legal", "entity": "中华人民共和国刑法（2017修正）",
+                       "limit": 0}),
+        ("kg_overruled_by", {"domain": "legal",
+                             "entity": "中华人民共和国刑法（2017修正）", "limit": 0}),
+        ("kg_related", {"domain": "legal", "entity": "中华人民共和国刑法（2017修正）",
+                        "as_of": "不是时间"}),
+        ("kg_citing", {"domain": "legal", "entity": "中华人民共和国刑法（2017修正）",
+                       "as_of": "不是时间"}),
+    ):
+        rr = _call(tool, args)
+        assert rr.is_error is True
+        assert rr.structured_content["error"]["code"] == "KG_INPUT_INVALID"
+
+
 # ------------------------------------------------------------- 错误契约
 
 def test_missing_graph_returns_structured_error_not_empty(fake_backend):
@@ -226,10 +309,14 @@ def test_missing_graph_returns_structured_error_not_empty(fake_backend):
     assert "不存在或未建图" in err["message"]
     assert "kg_lane_run.py" in err["message"], "错误要指出缺失依赖的补建路径"
     assert "facts" not in r.structured_content, "错误载荷里不得混入结果字段冒充查询完成"
-    # 三条工具同前置：walk / as_of 也必须先验图
-    for tool, args in (("kg_walk", {"domain": "gov", "start": "x"}),
-                       ("kg_facts_as_of", {"domain": "gov", "query": "x",
-                                           "as_of": "2024-01-01"})):
+    # 六条工具同前置：walk / as_of / related / citing / overruled_by 也必须先验图
+    for tool, args in (
+        ("kg_walk", {"domain": "gov", "start": "x"}),
+        ("kg_facts_as_of", {"domain": "gov", "query": "x", "as_of": "2024-01-01"}),
+        ("kg_related", {"domain": "gov", "entity": "x"}),
+        ("kg_citing", {"domain": "gov", "entity": "x"}),
+        ("kg_overruled_by", {"domain": "gov", "entity": "x"}),
+    ):
         rr = _call(tool, args)
         assert rr.is_error is True
         assert rr.structured_content["error"]["code"] == "NOT_FOUND"

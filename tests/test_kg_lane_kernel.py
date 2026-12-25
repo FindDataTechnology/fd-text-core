@@ -331,6 +331,81 @@ def test_fact_valid_at_accepts_naive_as_of():
     assert not query.fact_valid_at(e, datetime(2019, 1, 1))
 
 
+# ---------------------------------------------- 只读关系查询 related/citing/overruled_by
+
+def _rel_edge(uuid, fact, name, src, tgt, valid_at=None, invalid_at=None):
+    return query.EdgeRecord(uuid=uuid, fact=fact, name=name, source_node_uuid=src,
+                            target_node_uuid=tgt, episodes=[], valid_at=valid_at,
+                            invalid_at=invalid_at)
+
+
+def _rel_graph():
+    nodes = [
+        query.NodeRecord(uuid="n0", name="刑法2023修正"),
+        query.NodeRecord(uuid="n1", name="刑法2017修正"),
+        query.NodeRecord(uuid="n2", name="指导案例1号"),
+        query.NodeRecord(uuid="n3", name="某判决"),
+    ]
+    edges = [
+        _rel_edge("r1", "2023修正版替代2017修正版", "替代", "n0", "n1",
+                  valid_at=datetime(2024, 3, 1, tzinfo=timezone.utc)),
+        _rel_edge("r2", "指导案例1号援引2017修正版刑法条文", "CITES", "n2", "n1",
+                  valid_at=datetime(2020, 1, 1, tzinfo=timezone.utc),
+                  invalid_at=datetime(2024, 3, 1, tzinfo=timezone.utc)),
+        _rel_edge("r3", "某判决涉及2017修正版刑法", "REL", "n1", "n3",
+                  valid_at=datetime(2018, 1, 1, tzinfo=timezone.utc)),
+    ]
+    return nodes, edges
+
+
+async def test_related_collects_in_and_out_edges_with_as_of_filter():
+    nodes, edges = _rel_graph()
+    q = query.KGLaneQuery(_FakeBackend(nodes, edges), group_id="g")
+    facts = await q.related("刑法2017修正")
+    assert {f.fact for f in facts} == {
+        "2023修正版替代2017修正版", "指导案例1号援引2017修正版刑法条文", "某判决涉及2017修正版刑法"}
+    # 2022 年时点：r1 尚未施行、r2 仍有效、r3 有效
+    old = await q.related("刑法2017修正", as_of=datetime(2022, 1, 1))
+    assert {f.fact for f in old} == {
+        "指导案例1号援引2017修正版刑法条文", "某判决涉及2017修正版刑法"}
+    # 2025 年时点：r2 已失效、r1 生效、r3 有效
+    new = await q.related("刑法2017修正", as_of=datetime(2025, 1, 1))
+    assert {f.fact for f in new} == {"2023修正版替代2017修正版", "某判决涉及2017修正版刑法"}
+    # 未知实体返回空，不报错
+    assert await q.related("不存在的实体") == []
+    # limit 截断
+    assert len(await q.related("刑法2017修正", limit=1)) == 1
+
+
+async def test_citing_requires_target_direction_and_citation_keyword():
+    nodes, edges = _rel_graph()
+    q = query.KGLaneQuery(_FakeBackend(nodes, edges), group_id="g")
+    facts = await q.citing("刑法2017修正")
+    assert {f.fact for f in facts} == {"指导案例1号援引2017修正版刑法条文"}
+    # 被引用方必须是 target：指导案例1号是源方，对它查 citing 为空
+    assert await q.citing("指导案例1号") == []
+    # r2 于 2024-03-01 失效，2025 年时点不再算引用
+    assert await q.citing("刑法2017修正", as_of=datetime(2025, 1, 1)) == []
+
+
+async def test_overruled_by_matches_keyword_and_invalid_window():
+    nodes, edges = _rel_graph()
+    q = query.KGLaneQuery(_FakeBackend(nodes, edges), group_id="g")
+    facts = await q.overruled_by("刑法2017修正")
+    # r1 命中「替代」；r2 关系/文本未命中关键词但带 invalid_at 失效窗口，同样计入
+    assert {f.fact for f in facts} == {
+        "2023修正版替代2017修正版", "指导案例1号援引2017修正版刑法条文"}
+    assert len(await q.overruled_by("刑法2017修正", limit=1)) == 1
+
+
+async def test_relation_limit_must_be_positive():
+    nodes, edges = _rel_graph()
+    q = query.KGLaneQuery(_FakeBackend(nodes, edges), group_id="g")
+    for call in (q.related, q.citing, q.overruled_by):
+        with pytest.raises(ValueError, match="limit"):
+            await call("刑法2017修正", limit=0)
+
+
 class _CloningDriver:
     """只有 clone 到正确图才有数据——模拟 graphiti 的按 group 切图。"""
 
